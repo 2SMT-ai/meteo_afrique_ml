@@ -1,0 +1,13 @@
+requests
+python-dotenv
+pandas
+aiohttp
+asyncio
+tqdm
+psycopg2-binary
+sqlalchemy
+scikit-learn
+xgboost
+joblib
+flask
+apache-airflow
