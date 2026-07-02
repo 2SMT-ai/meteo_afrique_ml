@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<div class="row g-3 mb-4">
+    <!-- Sélection ville -->
+    <div class="col-12">
+        <div class="card p-3">
+            <div class="row align-items-center">
+                <div class="col-md-4">
+                    <label class="stat-lbl mb-1">Choisir une ville</label>
+                    <select class="form-select bg-dark text-light border-secondary"
+                            id="select-ville">
+                        <option value="">-- Sélectionner --</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="stat-lbl mb-1">Horizon de prédiction</label>
+                    <select class="form-select bg-dark text-light border-secondary"
+                            id="select-jours">
+                        <option value="3">3 jours</option>
+                        <option value="7" selected>7 jours</option>
+                    </select>
+                </div>
+                <div class="col-md-2 mt-3">
+                    <button class="btn btn-primary w-100"
+                            onclick="chargerPredictions()">
+                        Prédire →
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Cards prédictions 7 jours -->
+<div class="row g-2 mb-4" id="cards-jours"></div>
+
+<!-- Graphiques -->
+<div class="row g-3">
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6 class="card-title">Température prévue (°C)</h6>
+            <canvas id="chart-temp"></canvas>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6 class="card-title">Humidité prévue (%)</h6>
+            <canvas id="chart-hum"></canvas>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6 class="card-title">Vent prévu (m/s)</h6>
+            <canvas id="chart-vent"></canvas>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6 class="card-title">Précipitations prévues (mm)</h6>
+            <canvas id="chart-pluie"></canvas>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let chartTemp, chartHum, chartVent, chartPluie;
+
+// Charger la liste des villes
+fetch('/api/villes/toutes')
+    .then(r => r.json())
+    .then(villes => {
+        const sel = document.getElementById('select-ville');
+        villes.forEach(v => {
+            const opt = document.createElement('option');
+            opt.value = v.nom;
+            opt.textContent = `${v.nom} (${v.pays})`;
+            sel.appendChild(opt);
+        });
+    });
+
+function iconeMeteo(temp) {
+    if (temp === null) return '🌡️';
+    if (temp > 35)    return '☀️';
+    if (temp > 25)    return '⛅';
+    if (temp > 15)    return '🌤️';
+    return '❄️';
+}
+
+function couleurTemp(temp) {
+    if (temp > 35) return '#F85149';
+    if (temp > 25) return '#E3B341';
+    if (temp > 15) return '#3FB950';
+    return '#58A6FF';
+}
+
+function chargerPredictions() {
+    const ville = document.getElementById('select-ville').value;
+    if (!ville) return alert('Sélectionnez une ville !');
+
+    fetch(`/api/predictions?ville=${ville}`)
+        .then(r => r.json())
+        .then(data => {
+            afficherCards(data);
+            afficherGraphiques(data);
+        });
+}
+
+function afficherCards(data) {
+    const container = document.getElementById('cards-jours');
+    container.innerHTML = '';
+    data.forEach(d => {
+        container.innerHTML += `
+        <div class="col">
+            <div class="card p-3 text-center">
+                <div style="font-size:11px;color:#8B949E">${d.date}</div>
+                <div style="font-size:28px;margin:6px 0">${iconeMeteo(d.temperature)}</div>
+                <div style="font-size:20px;font-weight:600;
+                     color:${couleurTemp(d.temperature)}">${d.temperature}°C</div>
+                <div style="font-size:11px;color:#8B949E;margin-top:4px">
+                    💧${d.humidite}% · 💨${d.vent}m/s
+                </div>
+            </div>
+        </div>`;
+    });
+}
+
+function afficherGraphiques(data) {
+    const labels = data.map(d => d.date);
+    const cfg    = (label, valeurs, couleur) => ({
+        type: 'line',
+        data: {
+            labels,
+            datasets: [{
+                label,
+                data    : valeurs,
+                borderColor    : couleur,
+                backgroundColor: couleur + '22',
+                tension : 0.4,
+                fill    : true,
+                pointRadius: 4,
+            }]
+        },
+        options: {
+            plugins: { legend: { labels: { color: '#C9D1D9' } } },
+            scales: {
+                x: { ticks: { color: '#8B949E' }, grid: { color: '#21262D' } },
+                y: { ticks: { color: '#8B949E' }, grid: { color: '#21262D' } }
+            }
+        }
+    });
+
+    if (chartTemp)  chartTemp.destroy();
+    if (chartHum)   chartHum.destroy();
+    if (chartVent)  chartVent.destroy();
+    if (chartPluie) chartPluie.destroy();
+
+    chartTemp  = new Chart('chart-temp',  cfg('Température (°C)', data.map(d => d.temperature), '#F85149'));
+    chartHum   = new Chart('chart-hum',   cfg('Humidité (%)',      data.map(d => d.humidite),    '#58A6FF'));
+    chartVent  = new Chart('chart-vent',  cfg('Vent (m/s)',        data.map(d => d.vent),        '#3FB950'));
+    chartPluie = new Chart('chart-pluie', cfg('Précip. (mm)',      data.map(d => d.precipitation),'#E3B341'));
+}
+</script>
+{% endblock %}

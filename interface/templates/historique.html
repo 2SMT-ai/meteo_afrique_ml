@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<!-- Filtres -->
+<div class="card p-3 mb-4">
+    <div class="row g-3 align-items-end">
+        <div class="col-md-3">
+            <label class="stat-lbl mb-1">Ville</label>
+            <select class="form-select bg-dark text-light border-secondary" id="select-ville">
+                <option value="">-- Sélectionner --</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="stat-lbl mb-1">Date début</label>
+            <input type="date" class="form-control bg-dark text-light border-secondary"
+                   id="date-debut" value="2024-01-01">
+        </div>
+        <div class="col-md-2">
+            <label class="stat-lbl mb-1">Date fin</label>
+            <input type="date" class="form-control bg-dark text-light border-secondary"
+                   id="date-fin">
+        </div>
+        <div class="col-md-2">
+            <button class="btn btn-primary w-100" onclick="chargerHistorique()">
+                Rechercher →
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Stats de la ville -->
+<div class="row g-3 mb-4" id="stats-ville" style="display:none!important">
+    <div class="col-md-3">
+        <div class="card p-3 text-center">
+            <div class="stat-val" id="stat-temp-moy">--</div>
+            <div class="stat-lbl">Temp. moyenne</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card p-3 text-center">
+            <div class="stat-val" id="stat-temp-max">--</div>
+            <div class="stat-lbl">Temp. max</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card p-3 text-center">
+            <div class="stat-val" id="stat-temp-min">--</div>
+            <div class="stat-lbl">Temp. min</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card p-3 text-center">
+            <div class="stat-val" id="stat-nb">--</div>
+            <div class="stat-lbl">Mesures</div>
+        </div>
+    </div>
+</div>
+
+<!-- Graphique température -->
+<div class="card p-3 mb-4" id="graphique-section" style="display:none">
+    <h6 class="card-title">Évolution de la température</h6>
+    <canvas id="chart-historique"></canvas>
+</div>
+
+<!-- Tableau -->
+<div class="card p-3" id="tableau-section" style="display:none">
+    <h6 class="card-title">Données détaillées</h6>
+    <div class="table-responsive">
+        <table class="table table-dark table-hover table-sm" id="table-historique">
+            <thead>
+                <tr>
+                    <th>Date / Heure</th>
+                    <th>Temp. (°C)</th>
+                    <th>Humidité (%)</th>
+                    <th>Vent (m/s)</th>
+                    <th>Pression (hPa)</th>
+                    <th>Précip. (mm)</th>
+                </tr>
+            </thead>
+            <tbody id="tbody-historique"></tbody>
+        </table>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let chartHist;
+
+// Définir la date d'aujourd'hui
+document.getElementById('date-fin').value = new Date().toISOString().split('T')[0];
+
+// Charger les villes
+fetch('/api/villes/toutes')
+    .then(r => r.json())
+    .then(villes => {
+        const sel = document.getElementById('select-ville');
+        villes.forEach(v => {
+            const opt = document.createElement('option');
+            opt.value = v.nom;
+            opt.textContent = `${v.nom} (${v.pays})`;
+            sel.appendChild(opt);
+        });
+
+        // Pré-sélectionner depuis l'URL si présent
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('ville')) {
+            sel.value = params.get('ville');
+            chargerHistorique();
+        }
+    });
+
+function chargerHistorique() {
+    const ville = document.getElementById('select-ville').value;
+    const debut = document.getElementById('date-debut').value;
+    const fin   = document.getElementById('date-fin').value;
+    if (!ville) return alert('Sélectionnez une ville !');
+
+    fetch(`/api/historique?ville=${ville}&debut=${debut}&fin=${fin}`)
+        .then(r => r.json())
+        .then(data => {
+            afficherStats(data);
+            afficherGraphique(data);
+            afficherTableau(data);
+            document.getElementById('stats-ville').style.display   = 'flex';
+            document.getElementById('graphique-section').style.display = 'block';
+            document.getElementById('tableau-section').style.display   = 'block';
+        });
+}
+
+function afficherStats(data) {
+    const temps = data.map(d => d.temperature).filter(t => t !== null);
+    document.getElementById('stat-temp-moy').textContent =
+        (temps.reduce((a,b) => a+b, 0) / temps.length).toFixed(1) + '°C';
+    document.getElementById('stat-temp-max').textContent =
+        Math.max(...temps).toFixed(1) + '°C';
+    document.getElementById('stat-temp-min').textContent =
+        Math.min(...temps).toFixed(1) + '°C';
+    document.getElementById('stat-nb').textContent =
+        data.length.toLocaleString();
+}
+
+function afficherGraphique(data) {
+    if (chartHist) chartHist.destroy();
+    chartHist = new Chart('chart-historique', {
+        type: 'line',
+        data: {
+            labels: data.map(d => d.date),
+            datasets: [{
+                label          : 'Température (°C)',
+                data           : data.map(d => d.temperature),
+                borderColor    : '#F85149',
+                backgroundColor: '#F8514922',
+                tension        : 0.3,
+                fill           : true,
+                pointRadius    : 1,
+            }]
+        },
+        options: {
+            plugins: { legend: { labels: { color: '#C9D1D9' } } },
+            scales: {
+                x: { ticks: { color: '#8B949E', maxTicksLimit: 10 },
+                     grid: { color: '#21262D' } },
+                y: { ticks: { color: '#8B949E' },
+                     grid: { color: '#21262D' } }
+            }
+        }
+    });
+}
+
+function afficherTableau(data) {
+    const tbody = document.getElementById('tbody-historique');
+    tbody.innerHTML = '';
+    data.slice(0, 100).forEach(d => {
+        tbody.innerHTML += `
+        <tr>
+            <td>${d.date}</td>
+            <td>${d.temperature ?? '--'}</td>
+            <td>${d.humidite ?? '--'}</td>
+            <td>${d.vent_vitesse ?? '--'}</td>
+            <td>${d.pression ?? '--'}</td>
+            <td>${d.precipitation ?? '--'}</td>
+        </tr>`;
+    });
+}
+</script>
+{% endblock %}

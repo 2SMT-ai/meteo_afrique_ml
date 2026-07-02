@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MeteoAfrique ML</title>
+
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Leaflet -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <style>
+        body { background: #0F1117; color: #E1E4E8; font-family: 'Segoe UI', sans-serif; }
+
+        /* Navbar */
+        .navbar { background: #161B22; border-bottom: 1px solid #30363D; padding: 12px 24px; }
+        .navbar-brand { color: #58A6FF !important; font-weight: 600; font-size: 18px; }
+        .nav-link { color: #8B949E !important; transition: color .2s; }
+        .nav-link:hover, .nav-link.active { color: #58A6FF !important; }
+
+        /* Cards */
+        .card { background: #161B22; border: 1px solid #30363D; border-radius: 10px; }
+        .card-title { color: #C9D1D9; font-size: 13px; font-weight: 500; }
+
+        /* Stats */
+        .stat-val { font-size: 28px; font-weight: 600; color: #58A6FF; }
+        .stat-lbl { font-size: 12px; color: #8B949E; }
+
+        /* Map */
+        #map { height: 500px; border-radius: 10px; border: 1px solid #30363D; }
+
+        /* Badges */
+        .badge-chaud  { background: #F85149; color: white; }
+        .badge-tiede  { background: #E3B341; color: black; }
+        .badge-frais  { background: #3FB950; color: white; }
+        .badge-froid  { background: #58A6FF; color: white; }
+
+        /* Footer */
+        footer { border-top: 1px solid #30363D; padding: 20px; text-align: center;
+                 color: #8B949E; font-size: 12px; margin-top: 40px; }
+    </style>
+</head>
+<body>
+
+<!-- Navbar -->
+<nav class="navbar navbar-expand-lg">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="/">
+            🌍 MeteoSenegal ML
+        </a>
+        <div class="navbar-nav ms-auto d-flex flex-row gap-3">
+            <a class="nav-link {% if request.endpoint == 'carte' %}active{% endif %}"
+               href="/carte">Carte</a>
+            <a class="nav-link {% if request.endpoint == 'predictions' %}active{% endif %}"
+               href="/predictions">Prédictions</a>
+            <a class="nav-link {% if request.endpoint == 'historique' %}active{% endif %}"
+               href="/historique">Historique</a>
+            <a class="nav-link {% if request.endpoint == 'comparaison' %}active{% endif %}"
+               href="/comparaison">Comparaison</a>
+        </div>
+    </div>
+</nav>
+
+<!-- Contenu -->
+<div class="container-fluid px-4 py-4">
+    {% block content %}{% endblock %}
+</div>
+
+<footer>
+    MeteoSenegal ML — Projet de fin d'études · {{ now.year }} · PostgreSQL + Flask + Leaflet.js
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+{% block scripts %}{% endblock %}
+
+<!-- Widget Chatbot -->
+<div id="chat-widget" style="position:fixed;bottom:24px;right:24px;z-index:9999">
+
+  <!-- Bouton flottant -->
+  <button id="chat-btn" onclick="toggleChat()"
+    style="width:56px;height:56px;border-radius:50%;background:#1D9E75;
+           border:none;cursor:pointer;font-size:24px;box-shadow:0 4px 12px rgba(0,0,0,0.3)">
+    💬
+  </button>
+
+  <!-- Fenêtre de chat -->
+  <div id="chat-window" style="display:none;position:absolute;bottom:70px;right:0;
+       width:340px;height:480px;background:#161B22;border-radius:12px;
+       border:1px solid #30363D;box-shadow:0 8px 32px rgba(0,0,0,0.4);
+       display:flex;flex-direction:column;overflow:hidden">
+
+    <!-- Header -->
+    <div style="background:#1D9E75;padding:12px 16px;display:flex;
+                align-items:center;justify-content:space-between">
+      <div style="color:white;font-weight:500">🌍 MeteoBot</div>
+      <button onclick="toggleChat()"
+        style="background:none;border:none;color:white;cursor:pointer;font-size:18px">×</button>
+    </div>
+
+    <!-- Messages -->
+    <div id="chat-messages" style="flex:1;overflow-y:auto;padding:12px;
+         display:flex;flex-direction:column;gap:8px">
+      <div class="bot-msg">👋 Bonjour ! Je suis MeteoBot. Posez-moi une question sur la météo africaine !</div>
+    </div>
+
+    <!-- Input -->
+    <div style="padding:12px;border-top:1px solid #30363D;display:flex;gap:8px">
+      <input id="chat-input" type="text" placeholder="Votre question..."
+        style="flex:1;background:#21262D;border:1px solid #30363D;border-radius:8px;
+               padding:8px 12px;color:#C9D1D9;font-size:13px;outline:none"
+        onkeypress="if(event.key==='Enter') envoyerMessage()">
+      <button onclick="envoyerMessage()"
+        style="background:#1D9E75;border:none;border-radius:8px;padding:8px 14px;
+               color:white;cursor:pointer;font-size:14px">→</button>
+    </div>
+
+  </div>
+</div>
+
+<style>
+  .bot-msg {
+    background:#21262D;color:#C9D1D9;padding:8px 12px;
+    border-radius:8px 8px 8px 2px;font-size:13px;
+    max-width:85%;align-self:flex-start;line-height:1.5;
+  }
+  .user-msg {
+    background:#1D9E75;color:white;padding:8px 12px;
+    border-radius:8px 8px 2px 8px;font-size:13px;
+    max-width:85%;align-self:flex-end;
+  }
+  .typing {
+    background:#21262D;color:#8B949E;padding:8px 12px;
+    border-radius:8px;font-size:13px;align-self:flex-start;
+  }
+</style>
+
+<script>
+let chatVisible = false;
+
+function toggleChat() {
+  chatVisible = !chatVisible;
+  const win = document.getElementById('chat-window');
+  win.style.display = chatVisible ? 'flex' : 'none';
+  if (chatVisible) document.getElementById('chat-input').focus();
+}
+
+function ajouterMessage(texte, type) {
+  const msgs = document.getElementById('chat-messages');
+  const div  = document.createElement('div');
+  div.className = type === 'user' ? 'user-msg' : 'bot-msg';
+  // Convertir **texte** en gras
+  div.innerHTML = texte.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                       .replace(/\n/g, '<br>');
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function ajouterTyping() {
+  const msgs = document.getElementById('chat-messages');
+  const div  = document.createElement('div');
+  div.className = 'typing';
+  div.id = 'typing-indicator';
+  div.textContent = '...';
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function supprimerTyping() {
+  const t = document.getElementById('typing-indicator');
+  if (t) t.remove();
+}
+
+async function envoyerMessage() {
+  const input   = document.getElementById('chat-input');
+  const message = input.value.trim();
+  if (!message) return;
+
+  ajouterMessage(message, 'user');
+  input.value = '';
+  ajouterTyping();
+
+  try {
+    const res  = await fetch('/api/chat', {
+      method : 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body   : JSON.stringify({message})
+    });
+    const data = await res.json();
+    supprimerTyping();
+    ajouterMessage(data.reponse, 'bot');
+  } catch (e) {
+    supprimerTyping();
+    ajouterMessage('❌ Erreur de connexion.', 'bot');
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<!-- Sélection villes -->
+<div class="card p-3 mb-4">
+    <h6 class="card-title mb-3">Comparer jusqu'à 4 villes</h6>
+    <div class="row g-3 align-items-end">
+        <div class="col-md-2" id="selects-container">
+            <label class="stat-lbl mb-1">Ville 1</label>
+            <select class="form-select bg-dark text-light border-secondary ville-select">
+                <option value="">-- Ville --</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="stat-lbl mb-1">Ville 2</label>
+            <select class="form-select bg-dark text-light border-secondary ville-select">
+                <option value="">-- Ville --</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="stat-lbl mb-1">Ville 3</label>
+            <select class="form-select bg-dark text-light border-secondary ville-select">
+                <option value="">-- Ville --</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="stat-lbl mb-1">Ville 4</label>
+            <select class="form-select bg-dark text-light border-secondary ville-select">
+                <option value="">-- Ville --</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <button class="btn btn-primary w-100" onclick="comparer()">
+                Comparer →
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Cards comparaison -->
+<div class="row g-3 mb-4" id="cards-comparaison"></div>
+
+<!-- Graphique comparaison -->
+<div class="card p-3" id="graph-comparaison" style="display:none">
+    <h6 class="card-title">Comparaison des températures</h6>
+    <canvas id="chart-comparaison"></canvas>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let chartComp;
+const COULEURS = ['#F85149', '#58A6FF', '#3FB950', '#E3B341'];
+
+// Charger les villes dans tous les selects
+fetch('/api/villes/toutes')
+    .then(r => r.json())
+    .then(villes => {
+        document.querySelectorAll('.ville-select').forEach(sel => {
+            villes.forEach(v => {
+                const opt = document.createElement('option');
+                opt.value = v.nom;
+                opt.textContent = `${v.nom} (${v.pays})`;
+                sel.appendChild(opt);
+            });
+        });
+    });
+
+function comparer() {
+    const selects = document.querySelectorAll('.ville-select');
+    const villes  = [...selects].map(s => s.value).filter(v => v);
+    if (villes.length < 2) return alert('Sélectionnez au moins 2 villes !');
+
+    // Charger les données pour chaque ville
+    Promise.all(villes.map(v =>
+        fetch(`/api/ville/${v}`).then(r => r.json()).then(d => ({ ville: v, data: d }))
+    )).then(resultats => {
+        afficherCards(resultats);
+        afficherGraphique(resultats);
+        document.getElementById('graph-comparaison').style.display = 'block';
+    });
+}
+
+function afficherCards(resultats) {
+    const container = document.getElementById('cards-comparaison');
+    container.innerHTML = '';
+    resultats.forEach((r, i) => {
+        const derniere = r.data[0] || {};
+        container.innerHTML += `
+        <div class="col-md-3">
+            <div class="card p-3" style="border-color:${COULEURS[i]}">
+                <div style="color:${COULEURS[i]};font-weight:600;font-size:15px">
+                    ${r.ville}
+                </div>
+                <hr style="border-color:#30363D">
+                <div class="d-flex justify-content-between py-1">
+                    <span class="stat-lbl">Température</span>
+                    <span style="color:#C9D1D9">${derniere.temperature ?? '--'}°C</span>
+                </div>
+                <div class="d-flex justify-content-between py-1">
+                    <span class="stat-lbl">Humidité</span>
+                    <span style="color:#C9D1D9">${derniere.humidite ?? '--'}%</span>
+                </div>
+                <div class="d-flex justify-content-between py-1">
+                    <span class="stat-lbl">Vent</span>
+                    <span style="color:#C9D1D9">${derniere.vent_vitesse ?? '--'} m/s</span>
+                </div>
+                <div class="d-flex justify-content-between py-1">
+                    <span class="stat-lbl">Pression</span>
+                    <span style="color:#C9D1D9">${derniere.pression ?? '--'} hPa</span>
+                </div>
+            </div>
+        </div>`;
+    });
+}
+
+function afficherGraphique(resultats) {
+    if (chartComp) chartComp.destroy();
+
+    const datasets = resultats.map((r, i) => ({
+        label          : r.ville,
+        data           : r.data.map(d => d.temperature),
+        borderColor    : COULEURS[i],
+        backgroundColor: COULEURS[i] + '22',
+        tension        : 0.3,
+        fill           : false,
+        pointRadius    : 1,
+    }));
+
+    chartComp = new Chart('chart-comparaison', {
+        type: 'line',
+        data: {
+            labels  : resultats[0].data.map(d => d.date),
+            datasets: datasets
+        },
+        options: {
+            plugins: { legend: { labels: { color: '#C9D1D9' } } },
+            scales: {
+                x: { ticks: { color: '#8B949E', maxTicksLimit: 8 },
+                     grid: { color: '#21262D' } },
+                y: { ticks: { color: '#8B949E' },
+                     grid: { color: '#21262D' } }
+            }
+        }
+    });
+}
+</script>
+{% endblock %}

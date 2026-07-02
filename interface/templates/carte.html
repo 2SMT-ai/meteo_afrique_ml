@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<!-- Stats globales -->
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <div class="card p-3 text-center">
+            <div class="stat-val" id="nb-villes">--</div>
+            <div class="stat-lbl">Villes suivies</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card p-3 text-center">
+            <div class="stat-val" id="nb-mesures">--</div>
+            <div class="stat-lbl">Mesures en base</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card p-3 text-center">
+            <div class="stat-val" id="temp-moy">--</div>
+            <div class="stat-lbl">Température moyenne</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card p-3 text-center">
+            <div class="stat-val">2000 → 2026</div>
+            <div class="stat-lbl">Période historique</div>
+        </div>
+    </div>
+</div>
+
+<!-- Carte -->
+<div class="card p-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="card-title mb-0">Carte interactive — Toutes les villes africaines</h6>
+        <div class="d-flex gap-2">
+            <span class="badge badge-froid">< 15°C</span>
+            <span class="badge badge-frais">15-25°C</span>
+            <span class="badge badge-tiede">25-35°C</span>
+            <span class="badge badge-chaud">> 35°C</span>
+        </div>
+    </div>
+    <div id="map"></div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Initialiser la carte centrée sur l'Afrique
+// const map = L.map('map').setView([5, 20], 3);
+const map = L.map('map').setView([14.5, -14.5], 7);
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '© OpenStreetMap © CARTO'
+}).addTo(map);
+
+// Couleur selon la température
+function couleurTemp(temp) {
+    if (temp === null) return '#8B949E';
+    if (temp < 15)    return '#58A6FF';
+    if (temp < 25)    return '#3FB950';
+    if (temp < 35)    return '#E3B341';
+    return '#F85149';
+}
+
+// Charger les villes depuis l'API
+fetch('/api/villes')
+    .then(r => r.json())
+    .then(villes => {
+        document.getElementById('nb-villes').textContent = villes.length.toLocaleString();
+
+        villes.forEach(v => {
+            if (!v.lat || !v.lon) return;
+
+            const marker = L.circleMarker([v.lat, v.lon], {
+                radius      : 5,
+                fillColor   : couleurTemp(v.temperature),
+                color       : '#000',
+                weight      : 0.5,
+                opacity     : 1,
+                fillOpacity : 0.85
+            }).addTo(map);
+
+            marker.bindPopup(`
+                <div style="font-family:sans-serif;min-width:160px">
+                    <strong style="font-size:14px">${v.nom}</strong>
+                    <span style="color:#8B949E;font-size:12px"> · ${v.pays}</span>
+                    <hr style="margin:6px 0;border-color:#30363D">
+                    <div>🌡️ Température : <strong>${v.temperature ?? '--'}°C</strong></div>
+                    <div>💧 Humidité : <strong>${v.humidite ?? '--'}%</strong></div>
+                    <div>💨 Vent : <strong>${v.vent ?? '--'} m/s</strong></div>
+                    <a href="/historique?ville=${v.nom}"
+                       style="color:#58A6FF;font-size:12px">Voir historique →</a>
+                </div>
+            `);
+        });
+    });
+
+// Charger les stats globales
+fetch('/api/stats')
+    .then(r => r.json())
+    .then(s => {
+        document.getElementById('nb-mesures').textContent =
+            s.nb_mesures ? (s.nb_mesures/1e6).toFixed(1) + 'M' : '--';
+        document.getElementById('temp-moy').textContent =
+            s.temp_moy ? s.temp_moy + '°C' : '--';
+    });
+</script>
+{% endblock %}

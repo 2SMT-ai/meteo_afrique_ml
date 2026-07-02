@@ -1,0 +1,181 @@
+services:
+
+  # ── PostgreSQL ──
+  postgres:
+    image: postgres:16-alpine
+    container_name: meteo_postgres
+    environment:
+      POSTGRES_DB: meteo_afrique
+      POSTGRES_USER: serigne
+      POSTGRES_PASSWORD: password123
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      meteo-network:
+        aliases:
+          - postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U serigne -d meteo_afrique"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ── Kafka (KRaft) ──
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: meteo_kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,INTERNAL://kafka:29092
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    networks:
+      - meteo-network
+    restart: unless-stopped
+
+    # ── Kafka UI ──
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: meteo_kafka_ui
+    environment:
+      KAFKA_CLUSTERS_0_NAME: meteo-cluster
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+    ports:
+      - "8090:8080"
+    networks:
+      - meteo-network
+    depends_on:
+      - kafka
+    restart: on-failure
+
+
+  # ── Flask Interface ──
+  flask:
+    build: .
+    container_name: meteo_flask
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: meteo_afrique
+      POSTGRES_USER: serigne
+      POSTGRES_PASSWORD: password123
+      KAFKA_BROKER: kafka:9092
+    ports:
+      - "5000:5000"
+    volumes:
+      - .:/app
+    networks:
+      meteo-network:
+        aliases:
+          - flask
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Scraper ──
+  scraper:
+    build: .
+    container_name: meteo_scraper
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: meteo_afrique
+      POSTGRES_USER: serigne
+      POSTGRES_PASSWORD: password123
+      KAFKA_BROKER: kafka:9092
+    volumes:
+      - .:/app
+      - ./data:/app/data
+    networks:
+      meteo-network:
+        aliases:
+          - scraper
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: python3 collecte/open_meteo.py
+    restart: on-failure
+
+  # ── Consumer Kafka ──
+  consumer:
+    build: .
+    container_name: meteo_consumer
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: meteo_afrique
+      POSTGRES_USER: serigne
+      POSTGRES_PASSWORD: password123
+      KAFKA_BROKER: kafka:9092
+    volumes:
+      - .:/app
+    networks:
+      meteo-network:
+        aliases:
+          - consumer
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    command: python3 kafka/consumer.py
+    restart: unless-stopped
+
+  # ── Airflow ──
+  airflow:
+    image: apache/airflow:latest
+    container_name: meteo_airflow
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://serigne:password123@postgres:5432/meteo_afrique
+      AIRFLOW__WEBSERVER__SECRET_KEY: meteo_afrique_secret
+      AIRFLOW__API__SECRET_KEY: meteo_afrique_secret
+      KAFKA_BROKER: kafka:9092
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: meteo_afrique
+      POSTGRES_USER: serigne
+      POSTGRES_PASSWORD: password123
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - airflow_logs:/opt/airflow/logs
+    ports:
+      - "8080:8080"
+    networks:
+      meteo-network:
+        aliases:
+          - airflow
+    depends_on:
+      - postgres
+      - kafka
+    command: standalone
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  kafkadata:
+  airflow_logs:
+
+networks:
+  meteo-network:
+    driver: bridge
+    name: meteo-network
