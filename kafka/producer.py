@@ -22,7 +22,7 @@ def publier_mesure(mesure: dict):
     """Envoyer une mesure dans le topic meteo-brute."""
     producer = get_producer()
     producer.send(
-        topic="meteo-brute",
+        topic="meteo-brute",   
         key=mesure.get("ville", "unknown"),
         value=mesure
     )
